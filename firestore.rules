@@ -1,0 +1,221 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerified() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidProviderId(providerId) {
+      return providerId is string &&
+        providerId in ['claude', 'gemini', 'chatgpt', 'perplexity', 'deepseek', 'other'];
+    }
+
+    function isValidDateString(dateStr) {
+      return dateStr is string &&
+        dateStr.size() == 10 &&
+        dateStr.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    function isValidUsageEntry(data, userId) {
+      return data.ownerId is string &&
+        data.ownerId.size() >= 1 &&
+        data.ownerId.size() <= 128 &&
+        data.ownerId.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.ownerId == userId &&
+        data.ownerId == request.auth.uid &&
+        isValidProviderId(data.providerId) &&
+        data.model is string &&
+        data.model.size() >= 1 &&
+        data.model.size() <= 80 &&
+        isValidDateString(data.date) &&
+        data.project is string &&
+        data.project.size() <= 60 &&
+        data.inputTokens is number &&
+        data.inputTokens >= 0 &&
+        data.inputTokens <= 1000000000 &&
+        data.outputTokens is number &&
+        data.outputTokens >= 0 &&
+        data.outputTokens <= 1000000000 &&
+        data.requests is number &&
+        data.requests >= 1 &&
+        data.requests <= 10000000 &&
+        data.costUsd is number &&
+        data.costUsd >= 0 &&
+        data.costUsd <= 100000 &&
+        data.costOverridden is bool &&
+        data.source is string &&
+        data.source in ['manual', 'csv_import', 'sample', 'api_sync'] &&
+        data.notes is string &&
+        data.notes.size() <= 280 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidProviderConfig(data, userId, providerId) {
+      return data.ownerId is string &&
+        data.ownerId.size() >= 1 &&
+        data.ownerId.size() <= 128 &&
+        data.ownerId.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.ownerId == userId &&
+        data.ownerId == request.auth.uid &&
+        isValidProviderId(data.providerId) &&
+        data.providerId == providerId &&
+        data.planName is string &&
+        data.planName.size() >= 1 &&
+        data.planName.size() <= 60 &&
+        data.monthlySubscriptionUsd is number &&
+        data.monthlySubscriptionUsd >= 0 &&
+        data.monthlySubscriptionUsd <= 50000 &&
+        data.monthlyBudgetUsd is number &&
+        data.monthlyBudgetUsd >= 0 &&
+        data.monthlyBudgetUsd <= 100000 &&
+        data.billingCycleDay is number &&
+        data.billingCycleDay >= 1 &&
+        data.billingCycleDay <= 28 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidUserPreferences(data, userId) {
+      return data.ownerId is string &&
+        data.ownerId.size() >= 1 &&
+        data.ownerId.size() <= 128 &&
+        data.ownerId.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.ownerId == userId &&
+        data.ownerId == request.auth.uid &&
+        data.overallMonthlyBudgetUsd is number &&
+        data.overallMonthlyBudgetUsd >= 1 &&
+        data.overallMonthlyBudgetUsd <= 500000 &&
+        data.defaultTimeframe is string &&
+        data.defaultTimeframe in ['7d', '30d', '90d', 'all'] &&
+        data.sampleSeeded is bool &&
+        data.updatedAt is timestamp;
+    }
+
+    match /users/{userId}/usageEntries/{entryId} {
+      allow get: if isOwner(userId) && isValidId(entryId);
+      allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+
+      allow create: if isOwner(userId) &&
+        isValidId(entryId) &&
+        incoming().keys().hasAll([
+          'ownerId', 'providerId', 'model', 'date', 'project',
+          'inputTokens', 'outputTokens', 'requests', 'costUsd',
+          'costOverridden', 'source', 'notes', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'ownerId', 'providerId', 'model', 'date', 'project',
+          'inputTokens', 'outputTokens', 'requests', 'costUsd',
+          'costOverridden', 'source', 'notes', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidUsageEntry(incoming(), userId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isOwner(userId) &&
+        isValidId(entryId) &&
+        isValidUsageEntry(incoming(), userId) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'providerId', 'model', 'date', 'project', 'inputTokens',
+          'outputTokens', 'requests', 'costUsd', 'costOverridden',
+          'notes', 'updatedAt'
+        ]);
+
+      allow delete: if isOwner(userId) && isValidId(entryId);
+    }
+
+    match /users/{userId}/providerConfigs/{providerId} {
+      allow get: if isOwner(userId) && isValidId(providerId) && isValidProviderId(providerId);
+      allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+
+      allow create: if isOwner(userId) &&
+        isValidId(providerId) &&
+        isValidProviderId(providerId) &&
+        incoming().keys().hasAll([
+          'ownerId', 'providerId', 'planName', 'monthlySubscriptionUsd',
+          'monthlyBudgetUsd', 'billingCycleDay', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'ownerId', 'providerId', 'planName', 'monthlySubscriptionUsd',
+          'monthlyBudgetUsd', 'billingCycleDay', 'updatedAt'
+        ]) &&
+        isValidProviderConfig(incoming(), userId, providerId) &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isOwner(userId) &&
+        isValidId(providerId) &&
+        isValidProviderId(providerId) &&
+        isValidProviderConfig(incoming(), userId, providerId) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().providerId == existing().providerId &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'planName', 'monthlySubscriptionUsd', 'monthlyBudgetUsd',
+          'billingCycleDay', 'updatedAt'
+        ]);
+
+      allow delete: if isOwner(userId) && isValidId(providerId) && isValidProviderId(providerId);
+    }
+
+    match /users/{userId}/settings/{settingId} {
+      allow get: if isOwner(userId) && isValidId(settingId) && settingId == 'preferences';
+      allow list: if false;
+
+      allow create: if isOwner(userId) &&
+        isValidId(settingId) &&
+        settingId == 'preferences' &&
+        incoming().keys().hasAll([
+          'ownerId', 'overallMonthlyBudgetUsd', 'defaultTimeframe',
+          'sampleSeeded', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'ownerId', 'overallMonthlyBudgetUsd', 'defaultTimeframe',
+          'sampleSeeded', 'updatedAt'
+        ]) &&
+        isValidUserPreferences(incoming(), userId) &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isOwner(userId) &&
+        isValidId(settingId) &&
+        settingId == 'preferences' &&
+        isValidUserPreferences(incoming(), userId) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'overallMonthlyBudgetUsd', 'defaultTimeframe',
+          'sampleSeeded', 'updatedAt'
+        ]);
+
+      allow delete: if false;
+    }
+  }
+}

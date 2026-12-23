@@ -1,0 +1,6 @@
+{
+  "name": "TokenLedger",
+  "description": "Track current AI usage, token volume, API spend, subscriptions, and monthly budgets across Claude, Gemini, ChatGPT, and other AI providers.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
