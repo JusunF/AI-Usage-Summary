@@ -1,6 +1,25 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
-import { auth, signInWithGoogle, signOutUser } from '../lib/firebase';
+import { auth, completeGoogleRedirectSignIn, signInWithGoogle, signOutUser } from '../lib/firebase';
+
+function formatAuthError(err: unknown): string | null {
+  const raw = err instanceof Error ? err.message : 'Unable to sign in with Google.';
+  const code =
+    typeof err === 'object' && err !== null && 'code' in err && typeof err.code === 'string'
+      ? err.code
+      : '';
+
+  if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request' || raw.includes('popup-closed-by-user')) {
+    return null;
+  }
+  if (code === 'auth/popup-blocked' || raw.includes('popup-blocked')) {
+    return 'Your browser blocked the Google sign-in popup. Allow popups for this site or open it in a new tab and try again.';
+  }
+  if (code === 'auth/unauthorized-domain' || raw.includes('unauthorized-domain')) {
+    return 'This domain is not authorized for Google Sign-In yet. Add it in Firebase Console → Authentication → Settings → Authorized domains.';
+  }
+  return raw;
+}
 
 interface AuthContextValue {
   user: User | null;
@@ -21,6 +40,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [authError, setAuthError] = useState<string | null>(null);
 
   useEffect(() => {
+    void completeGoogleRedirectSignIn().catch((err) => {
+      const formatted = formatAuthError(err);
+      if (formatted) setAuthError(formatted);
+    });
+
     const unsubscribe = onAuthStateChanged(
       auth,
       (nextUser) => {
@@ -28,7 +52,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setAuthReady(true);
       },
       (err) => {
-        setAuthError(err.message);
+        const formatted = formatAuthError(err);
+        if (formatted) setAuthError(formatted);
         setAuthReady(true);
       },
     );
@@ -47,11 +72,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         try {
           await signInWithGoogle();
         } catch (err) {
-          const message =
-            err instanceof Error ? err.message : 'Unable to sign in with Google.';
-          if (!message.includes('popup-closed-by-user')) {
-            setAuthError(message);
-          }
+          const formatted = formatAuthError(err);
+          if (formatted) setAuthError(formatted);
         } finally {
           setAuthPending(false);
         }
