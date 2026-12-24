@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Cloud, Database, X } from 'lucide-react';
 import type {
+  BuiltInProviderId,
   NavSection,
   ProviderConfig,
   ProviderId,
@@ -17,10 +18,18 @@ import {
   computeProviderRollups,
   filterUsageEntries,
 } from './utils/analytics';
-import { getTodayIsoDate } from './utils/pricing';
+import {
+  buildProviderMetaMap,
+  getActiveProviderIds,
+  getHiddenBuiltInProviderIds,
+  getTodayIsoDate,
+  PROVIDER_IDS,
+  PROVIDERS,
+} from './utils/pricing';
 import {
   batchCreateUsageEntries,
   createUsageEntryDoc,
+  deleteProviderConfigDoc,
   deleteUsageEntryDoc,
   fetchProviderConfigs,
   fetchUserPreferences,
@@ -44,11 +53,34 @@ import { BudgetsView } from './components/BudgetsView';
 import { LogUsageModal } from './components/LogUsageModal';
 import { ImportCsvModal } from './components/ImportCsvModal';
 import { EditProviderModal } from './components/EditProviderModal';
+import { AddProviderModal } from './components/AddProviderModal';
 import { SyncModal } from './components/SyncModal';
 
 const THEME_STORAGE_KEY = 'tokenledger_theme';
 const AUTO_SYNC_STORAGE_KEY = 'tokenledger_auto_sync';
 const LAST_SYNC_STORAGE_KEY = 'tokenledger_last_sync';
+const PREVIEW_PROVIDERS_STORAGE_KEY = 'tokenledger_preview_providers_v1';
+
+function loadPreviewProviderConfigs(): Record<ProviderId, ProviderConfig> {
+  const defaults = buildDefaultProviderConfigs('preview');
+  try {
+    const raw = window.localStorage.getItem(PREVIEW_PROVIDERS_STORAGE_KEY);
+    if (!raw) return defaults;
+    const saved = JSON.parse(raw) as Record<string, ProviderConfig>;
+    if (!saved || typeof saved !== 'object') return defaults;
+    return { ...defaults, ...saved };
+  } catch {
+    return defaults;
+  }
+}
+
+function savePreviewProviderConfigs(configs: Record<ProviderId, ProviderConfig>) {
+  try {
+    window.localStorage.setItem(PREVIEW_PROVIDERS_STORAGE_KEY, JSON.stringify(configs));
+  } catch {
+    // ignore storage errors
+  }
+}
 
 function DashboardShell() {
   const { user, authReady, authPending, authError, signIn, signOut, clearAuthError } = useAuth();
@@ -67,7 +99,7 @@ function DashboardShell() {
   // Dashboard data state (preview seed data when signed out; Firestore data when signed in)
   const [entries, setEntries] = useState<UsageEntry[]>(() => createSeedEntries('preview'));
   const [providerConfigs, setProviderConfigs] = useState<Record<ProviderId, ProviderConfig>>(() =>
-    buildDefaultProviderConfigs('preview'),
+    loadPreviewProviderConfigs(),
   );
   const [overallBudgetUsd, setOverallBudgetUsd] = useState<number>(250);
   const [sampleSeeded, setSampleSeeded] = useState<boolean>(false);
@@ -85,6 +117,7 @@ function DashboardShell() {
   const [logDefaultProvider, setLogDefaultProvider] = useState<ProviderId>('claude');
   const [importModalOpen, setImportModalOpen] = useState(false);
   const [editingProviderConfig, setEditingProviderConfig] = useState<ProviderConfig | null>(null);
+  const [addProviderModalOpen, setAddProviderModalOpen] = useState(false);
   const [syncModalOpen, setSyncModalOpen] = useState(false);
 
   // Automatic API sync state
@@ -131,7 +164,7 @@ function DashboardShell() {
 
     if (!user) {
       setEntries(createSeedEntries('preview'));
-      setProviderConfigs(buildDefaultProviderConfigs('preview'));
+      setProviderConfigs(loadPreviewProviderConfigs());
       setOverallBudgetUsd(250);
       setSampleSeeded(false);
       setLoadingCloud(false);
@@ -297,6 +330,21 @@ function DashboardShell() {
     [timeframeEntries, providerConfigs, overallBudgetUsd],
   );
 
+  const activeProviderIds = useMemo(
+    () => getActiveProviderIds(providerConfigs),
+    [providerConfigs],
+  );
+
+  const hiddenBuiltInIds = useMemo(
+    () => getHiddenBuiltInProviderIds(providerConfigs),
+    [providerConfigs],
+  );
+
+  const providerMetaMap = useMemo(
+    () => buildProviderMetaMap(providerConfigs, entries.map((e) => e.providerId)),
+    [providerConfigs, entries],
+  );
+
   const providerRollups = useMemo(
     () => computeProviderRollups(timeframeEntries, providerConfigs, true),
     [timeframeEntries, providerConfigs],
@@ -352,22 +400,77 @@ function DashboardShell() {
   const handleSaveProviderConfig = async (
     updated: Pick<
       ProviderConfig,
-      'providerId' | 'planName' | 'monthlySubscriptionUsd' | 'monthlyBudgetUsd' | 'billingCycleDay'
+      | 'providerId'
+      | 'planName'
+      | 'monthlySubscriptionUsd'
+      | 'monthlyBudgetUsd'
+      | 'billingCycleDay'
+      | 'isCustom'
+      | 'enabled'
+      | 'displayName'
+      | 'vendor'
+      | 'color'
     >,
   ) => {
     if (user) {
       const saved = await saveProviderConfigDoc(user.uid, updated);
       setProviderConfigs((prev) => ({ ...prev, [saved.providerId]: saved }));
     } else {
-      setProviderConfigs((prev) => ({
-        ...prev,
-        [updated.providerId]: {
-          ...prev[updated.providerId],
-          ...updated,
-          updatedAtMs: Date.now(),
-        },
-      }));
+      setProviderConfigs((prev) => {
+        const next: Record<ProviderId, ProviderConfig> = {
+          ...prev,
+          [updated.providerId]: {
+            ...prev[updated.providerId],
+            ...updated,
+            ownerId: 'preview',
+            updatedAtMs: Date.now(),
+          },
+        };
+        savePreviewProviderConfigs(next);
+        return next;
+      });
     }
+  };
+
+  const handleRemoveProvider = async (providerId: ProviderId) => {
+    const isBuiltIn = PROVIDER_IDS.includes(providerId as BuiltInProviderId);
+    if (isBuiltIn) {
+      const existing = providerConfigs[providerId] ?? buildDefaultProviderConfigs(user?.uid ?? 'preview')[providerId];
+      await handleSaveProviderConfig({
+        providerId: existing.providerId,
+        planName: existing.planName,
+        monthlySubscriptionUsd: existing.monthlySubscriptionUsd,
+        monthlyBudgetUsd: existing.monthlyBudgetUsd,
+        billingCycleDay: existing.billingCycleDay,
+        enabled: false,
+      });
+    } else {
+      if (user) {
+        await deleteProviderConfigDoc(user.uid, providerId);
+      }
+      setProviderConfigs((prev) => {
+        const next = { ...prev };
+        delete next[providerId];
+        if (!user) savePreviewProviderConfigs(next);
+        return next;
+      });
+    }
+    if (providerFilter === providerId) {
+      setProviderFilter('all');
+    }
+  };
+
+  const handleRestoreBuiltIn = async (providerId: BuiltInProviderId) => {
+    const meta = PROVIDERS[providerId];
+    const existing = providerConfigs[providerId];
+    await handleSaveProviderConfig({
+      providerId,
+      planName: existing?.planName ?? meta.defaultPlan,
+      monthlySubscriptionUsd: existing?.monthlySubscriptionUsd ?? meta.defaultSubscriptionUsd,
+      monthlyBudgetUsd: existing?.monthlyBudgetUsd ?? meta.defaultBudgetUsd,
+      billingCycleDay: existing?.billingCycleDay ?? meta.defaultBillingCycleDay,
+      enabled: true,
+    });
   };
 
   const handleSaveOverallBudget = async (nextBudgetUsd: number) => {
@@ -525,14 +628,19 @@ function DashboardShell() {
                   series={dailySeries}
                   rollups={providerRollups}
                   recentEntries={filteredEntries}
+                  activeProviderIds={activeProviderIds}
+                  providerMetaMap={providerMetaMap}
                   timeframe={timeframe}
                   onChangeTimeframe={setTimeframe}
                   providerFilter={providerFilter}
                   onChangeProviderFilter={setProviderFilter}
                   onDeleteEntry={(id) => void handleDeleteEntry(id)}
                   onOpenLogModal={() =>
-                    openLogForProvider(providerFilter === 'all' ? 'claude' : providerFilter)
+                    openLogForProvider(
+                      providerFilter === 'all' ? activeProviderIds[0] ?? 'claude' : providerFilter,
+                    )
                   }
+                  onOpenAddProvider={() => setAddProviderModalOpen(true)}
                   onNavigateToLog={() => setActiveSection('log')}
                 />
               )}
@@ -540,14 +648,19 @@ function DashboardShell() {
               {activeSection === 'providers' && (
                 <ProvidersView
                   rollups={providerRollups}
+                  hiddenBuiltInCount={hiddenBuiltInIds.length}
                   onEditProvider={setEditingProviderConfig}
                   onLogForProvider={openLogForProvider}
+                  onOpenAddProvider={() => setAddProviderModalOpen(true)}
+                  onRemoveProvider={handleRemoveProvider}
                 />
               )}
 
               {activeSection === 'log' && (
                 <UsageLogView
                   entries={filteredEntries}
+                  activeProviderIds={activeProviderIds}
+                  providerMetaMap={providerMetaMap}
                   searchQuery={searchQuery}
                   onSearchChange={setSearchQuery}
                   providerFilter={providerFilter}
@@ -557,7 +670,9 @@ function DashboardShell() {
                   onDeleteEntry={(id) => void handleDeleteEntry(id)}
                   onOpenImport={() => setImportModalOpen(true)}
                   onOpenLogModal={() =>
-                    openLogForProvider(providerFilter === 'all' ? 'claude' : providerFilter)
+                    openLogForProvider(
+                      providerFilter === 'all' ? activeProviderIds[0] ?? 'claude' : providerFilter,
+                    )
                   }
                 />
               )}
@@ -571,6 +686,7 @@ function DashboardShell() {
                   rollups={providerRollups}
                   onSaveOverallBudget={handleSaveOverallBudget}
                   onEditProvider={setEditingProviderConfig}
+                  onOpenAddProvider={() => setAddProviderModalOpen(true)}
                 />
               )}
             </>
@@ -582,6 +698,8 @@ function DashboardShell() {
         open={logModalOpen}
         onClose={() => setLogModalOpen(false)}
         onSubmit={handleAddEntry}
+        activeProviderIds={activeProviderIds}
+        providerMetaMap={providerMetaMap}
         defaultProviderId={logDefaultProvider}
       />
 
@@ -595,6 +713,15 @@ function DashboardShell() {
         config={editingProviderConfig}
         onClose={() => setEditingProviderConfig(null)}
         onSave={handleSaveProviderConfig}
+      />
+
+      <AddProviderModal
+        open={addProviderModalOpen}
+        onClose={() => setAddProviderModalOpen(false)}
+        existingProviderIds={activeProviderIds}
+        hiddenBuiltInIds={hiddenBuiltInIds}
+        onAddProvider={handleSaveProviderConfig}
+        onRestoreBuiltIn={handleRestoreBuiltIn}
       />
 
       <SyncModal

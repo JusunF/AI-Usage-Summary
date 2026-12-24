@@ -13,8 +13,10 @@
         },
         "providerId": {
           "type": "string",
-          "enum": ["claude", "gemini", "chatgpt", "perplexity", "deepseek", "other"],
-          "description": "AI provider identifier."
+          "minLength": 1,
+          "maxLength": 40,
+          "pattern": "^[a-z0-9][a-z0-9_\\-]{0,39}$",
+          "description": "Built-in or custom AI provider slug identifier."
         },
         "model": {
           "type": "string",
@@ -104,8 +106,10 @@
         },
         "providerId": {
           "type": "string",
-          "enum": ["claude", "gemini", "chatgpt", "perplexity", "deepseek", "other"],
-          "description": "AI provider identifier matching document ID."
+          "minLength": 1,
+          "maxLength": 40,
+          "pattern": "^[a-z0-9][a-z0-9_\\-]{0,39}$",
+          "description": "Built-in or custom AI provider slug matching document ID."
         },
         "planName": {
           "type": "string",
@@ -124,6 +128,31 @@
         "billingCycleDay": {
           "type": "number",
           "description": "Day of month the billing cycle resets (1..28)."
+        },
+        "isCustom": {
+          "type": "boolean",
+          "description": "Optional flag indicating a user-created provider."
+        },
+        "enabled": {
+          "type": "boolean",
+          "description": "Optional flag allowing users to hide/remove built-in providers."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "description": "Optional custom display name for user-created providers."
+        },
+        "vendor": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "Optional vendor label for user-created providers."
+        },
+        "color": {
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}$",
+          "maxLength": 7,
+          "description": "Optional 6-digit hex accent color for custom providers."
         },
         "updatedAt": {
           "type": "string",

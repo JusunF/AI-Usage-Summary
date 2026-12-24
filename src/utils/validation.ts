@@ -1,5 +1,4 @@
 import type { ProviderConfig, UsageEntryDraft } from '../types/usage';
-import { PROVIDER_IDS } from './pricing';
 
 /**
  * Validation constants synced verbatim with firebase-blueprint.json
@@ -8,6 +7,12 @@ import { PROVIDER_IDS } from './pricing';
 export const BLUEPRINT_LIMITS = {
   idPattern: /^[a-zA-Z0-9_-]+$/,
   idMaxLength: 128,
+  providerIdPattern: /^[a-z0-9][a-z0-9_-]{0,39}$/,
+  providerIdMaxLength: 40,
+  displayNameMinLength: 1,
+  displayNameMaxLength: 40,
+  vendorMaxLength: 40,
+  hexColorPattern: /^#[0-9A-Fa-f]{6}$/,
   datePattern: /^\d{4}-\d{2}-\d{2}$/,
   modelMinLength: 1,
   modelMaxLength: 80,
@@ -36,7 +41,7 @@ export interface ValidationResult<T> {
 export function validateUsageEntryDraft(draft: UsageEntryDraft): ValidationResult<UsageEntryDraft> {
   const errors: Record<string, string> = {};
 
-  if (!PROVIDER_IDS.includes(draft.providerId)) {
+  if (!BLUEPRINT_LIMITS.providerIdPattern.test(draft.providerId)) {
     errors.providerId = 'Select a valid AI provider.';
   }
 
@@ -106,12 +111,38 @@ export function validateUsageEntryDraft(draft: UsageEntryDraft): ValidationResul
 }
 
 export function validateProviderConfig(
-  config: Pick<ProviderConfig, 'providerId' | 'planName' | 'monthlySubscriptionUsd' | 'monthlyBudgetUsd' | 'billingCycleDay'>,
-): ValidationResult<Pick<ProviderConfig, 'providerId' | 'planName' | 'monthlySubscriptionUsd' | 'monthlyBudgetUsd' | 'billingCycleDay'>> {
+  config: Pick<
+    ProviderConfig,
+    | 'providerId'
+    | 'planName'
+    | 'monthlySubscriptionUsd'
+    | 'monthlyBudgetUsd'
+    | 'billingCycleDay'
+    | 'isCustom'
+    | 'enabled'
+    | 'displayName'
+    | 'vendor'
+    | 'color'
+  >,
+): ValidationResult<
+  Pick<
+    ProviderConfig,
+    | 'providerId'
+    | 'planName'
+    | 'monthlySubscriptionUsd'
+    | 'monthlyBudgetUsd'
+    | 'billingCycleDay'
+    | 'isCustom'
+    | 'enabled'
+    | 'displayName'
+    | 'vendor'
+    | 'color'
+  >
+> {
   const errors: Record<string, string> = {};
 
-  if (!PROVIDER_IDS.includes(config.providerId)) {
-    errors.providerId = 'Invalid provider.';
+  if (!BLUEPRINT_LIMITS.providerIdPattern.test(config.providerId)) {
+    errors.providerId = 'Provider ID must start with a letter/number and use lowercase letters, numbers, hyphens, or underscores.';
   }
 
   const planName = config.planName.trim();
@@ -119,6 +150,23 @@ export function validateProviderConfig(
     errors.planName = 'Plan name is required.';
   } else if (planName.length > BLUEPRINT_LIMITS.planNameMaxLength) {
     errors.planName = `Plan name must be ${BLUEPRINT_LIMITS.planNameMaxLength} characters or fewer.`;
+  }
+
+  const displayName = config.displayName?.trim();
+  if (displayName !== undefined && displayName.length > BLUEPRINT_LIMITS.displayNameMaxLength) {
+    errors.displayName = `Display name must be ${BLUEPRINT_LIMITS.displayNameMaxLength} characters or fewer.`;
+  } else if (config.isCustom && (!displayName || displayName.length < BLUEPRINT_LIMITS.displayNameMinLength)) {
+    errors.displayName = 'AI name is required.';
+  }
+
+  const vendor = config.vendor?.trim();
+  if (vendor !== undefined && vendor.length > BLUEPRINT_LIMITS.vendorMaxLength) {
+    errors.vendor = `Vendor name must be ${BLUEPRINT_LIMITS.vendorMaxLength} characters or fewer.`;
+  }
+
+  const color = config.color?.trim();
+  if (color !== undefined && !BLUEPRINT_LIMITS.hexColorPattern.test(color)) {
+    errors.color = 'Choose a valid 6-digit hex color.';
   }
 
   if (
@@ -158,6 +206,11 @@ export function validateProviderConfig(
       monthlySubscriptionUsd: Math.round(config.monthlySubscriptionUsd * 100) / 100,
       monthlyBudgetUsd: Math.round(config.monthlyBudgetUsd * 100) / 100,
       billingCycleDay: Math.round(config.billingCycleDay),
+      ...(config.isCustom !== undefined ? { isCustom: Boolean(config.isCustom) } : {}),
+      ...(config.enabled !== undefined ? { enabled: Boolean(config.enabled) } : {}),
+      ...(displayName ? { displayName } : {}),
+      ...(vendor !== undefined ? { vendor } : {}),
+      ...(color ? { color } : {}),
     },
   };
 }

@@ -1,9 +1,10 @@
 import { Trash2 } from 'lucide-react';
-import type { UsageEntry } from '../types/usage';
-import { formatCurrency, formatNumber, formatTokens, PROVIDERS } from '../utils/pricing';
+import type { ProviderMeta, UsageEntry } from '../types/usage';
+import { formatCurrency, formatNumber, formatTokens, resolveProviderMeta } from '../utils/pricing';
 
 interface UsageTableProps {
   entries: UsageEntry[];
+  providerMetaMap?: Record<string, ProviderMeta>;
   onDeleteEntry: (entryId: string) => void;
   compact?: boolean;
   emptyAction?: () => void;
@@ -11,6 +12,7 @@ interface UsageTableProps {
 
 export function UsageTable({
   entries,
+  providerMetaMap,
   onDeleteEntry,
   compact = false,
   emptyAction,
@@ -56,7 +58,7 @@ export function UsageTable({
         </thead>
         <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80 text-xs">
           {entries.map((entry) => {
-            const meta = PROVIDERS[entry.providerId];
+            const meta = providerMetaMap?.[entry.providerId] ?? resolveProviderMeta(entry.providerId);
             return (
               <tr
                 key={entry.id}

@@ -1,10 +1,12 @@
-export type ProviderId =
+export type BuiltInProviderId =
   | 'claude'
   | 'gemini'
   | 'chatgpt'
   | 'perplexity'
   | 'deepseek'
   | 'other';
+
+export type ProviderId = BuiltInProviderId | (string & {});
 
 export type UsageSource = 'manual' | 'csv_import' | 'sample' | 'api_sync';
 
@@ -24,6 +26,7 @@ export interface ProviderMeta {
   defaultSubscriptionUsd: number;
   defaultBudgetUsd: number;
   defaultBillingCycleDay: number;
+  isCustom?: boolean;
 }
 
 export interface ModelPricing {
@@ -73,6 +76,11 @@ export interface ProviderConfig {
   monthlySubscriptionUsd: number;
   monthlyBudgetUsd: number;
   billingCycleDay: number;
+  isCustom?: boolean;
+  enabled?: boolean;
+  displayName?: string;
+  vendor?: string;
+  color?: string;
   updatedAtMs: number;
 }
 

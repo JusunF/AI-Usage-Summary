@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { X } from 'lucide-react';
 import type { ProviderConfig } from '../types/usage';
-import { PROVIDERS } from '../utils/pricing';
+import { resolveProviderMeta } from '../utils/pricing';
 import { BLUEPRINT_LIMITS, validateProviderConfig } from '../utils/validation';
 
 interface EditProviderModalProps {
@@ -10,7 +10,16 @@ interface EditProviderModalProps {
   onSave: (
     updated: Pick<
       ProviderConfig,
-      'providerId' | 'planName' | 'monthlySubscriptionUsd' | 'monthlyBudgetUsd' | 'billingCycleDay'
+      | 'providerId'
+      | 'planName'
+      | 'monthlySubscriptionUsd'
+      | 'monthlyBudgetUsd'
+      | 'billingCycleDay'
+      | 'isCustom'
+      | 'enabled'
+      | 'displayName'
+      | 'vendor'
+      | 'color'
     >,
   ) => Promise<void>;
 }
@@ -43,7 +52,7 @@ export function EditProviderModal({ config, onClose, onSave }: EditProviderModal
 
   if (!config) return null;
 
-  const meta = PROVIDERS[config.providerId];
+  const meta = resolveProviderMeta(config.providerId, { [config.providerId]: config });
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -53,6 +62,11 @@ export function EditProviderModal({ config, onClose, onSave }: EditProviderModal
       monthlySubscriptionUsd: subscription.trim() === '' ? NaN : Number(subscription),
       monthlyBudgetUsd: budget.trim() === '' ? NaN : Number(budget),
       billingCycleDay: billingDay.trim() === '' ? NaN : Number(billingDay),
+      ...(config.isCustom !== undefined ? { isCustom: config.isCustom } : {}),
+      ...(config.enabled !== undefined ? { enabled: config.enabled } : {}),
+      ...(config.displayName !== undefined ? { displayName: config.displayName } : {}),
+      ...(config.vendor !== undefined ? { vendor: config.vendor } : {}),
+      ...(config.color !== undefined ? { color: config.color } : {}),
     };
     const result = validateProviderConfig(candidate);
     if (!result.valid || !result.sanitized) {

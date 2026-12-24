@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { AlertTriangle, CheckCircle2, Settings2 } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Plus, Settings2 } from 'lucide-react';
 import type { ProviderConfig, ProviderRollup } from '../types/usage';
 import { classifyBudgetStatus, getBudgetStatusLabel } from '../utils/analytics';
 import { formatCurrency } from '../utils/pricing';
@@ -13,6 +13,7 @@ interface BudgetsViewProps {
   rollups: ProviderRollup[];
   onSaveOverallBudget: (budgetUsd: number) => Promise<void>;
   onEditProvider: (config: ProviderConfig) => void;
+  onOpenAddProvider: () => void;
 }
 
 export function BudgetsView({
@@ -23,6 +24,7 @@ export function BudgetsView({
   rollups,
   onSaveOverallBudget,
   onEditProvider,
+  onOpenAddProvider,
 }: BudgetsViewProps) {
   const [draftBudget, setDraftBudget] = useState(String(overallBudgetUsd));
   const [saving, setSaving] = useState(false);
@@ -161,13 +163,23 @@ export function BudgetsView({
 
       {/* Per-provider caps & recurring subscriptions table */}
       <section className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
-        <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800">
-          <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-            Provider plans & caps
-          </h2>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            Track fixed monthly subscriptions alongside variable API usage limits.
-          </p>
+        <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+              Provider plans & caps
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              Track fixed monthly subscriptions alongside variable API usage limits.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onOpenAddProvider}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer whitespace-nowrap"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            Add AI
+          </button>
         </div>
 
         <div className="overflow-x-auto">

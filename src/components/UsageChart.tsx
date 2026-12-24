@@ -1,27 +1,45 @@
 import { useMemo, useState } from 'react';
-import type { DailySeriesPoint, ProviderId } from '../types/usage';
-import { formatCurrency, formatTokens, PROVIDER_IDS, PROVIDERS } from '../utils/pricing';
+import type { DailySeriesPoint, ProviderId, ProviderMeta } from '../types/usage';
+import { formatCurrency, formatTokens, PROVIDER_IDS, resolveProviderMeta } from '../utils/pricing';
 
 interface UsageChartProps {
   series: DailySeriesPoint[];
   providerFilter: ProviderId | 'all';
+  providerIds?: ProviderId[];
+  providerMetaMap?: Record<string, ProviderMeta>;
 }
 
 type ChartMetric = 'cost' | 'tokens';
 
-export function UsageChart({ series, providerFilter }: UsageChartProps) {
+export function UsageChart({
+  series,
+  providerFilter,
+  providerIds = PROVIDER_IDS,
+  providerMetaMap,
+}: UsageChartProps) {
   const [metric, setMetric] = useState<ChartMetric>('cost');
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
 
-  const visibleProviders = useMemo(
-    () => (providerFilter === 'all' ? PROVIDER_IDS : [providerFilter]),
-    [providerFilter],
-  );
+  const getMeta = (pid: ProviderId): ProviderMeta =>
+    providerMetaMap?.[pid] ?? resolveProviderMeta(pid);
+
+  const visibleProviders = useMemo(() => {
+    if (providerFilter !== 'all') return [providerFilter];
+    const ids = new Set<string>(providerIds);
+    for (const pt of series) {
+      for (const pid of Object.keys(pt.byProviderCost)) {
+        if ((pt.byProviderCost[pid] ?? 0) > 0 || (pt.byProviderTokens[pid] ?? 0) > 0) {
+          ids.add(pid);
+        }
+      }
+    }
+    return Array.from(ids);
+  }, [providerFilter, providerIds, series]);
 
   const activeProviders = useMemo(() => {
     return visibleProviders.filter((pid) =>
       series.some((pt) =>
-        metric === 'cost' ? pt.byProviderCost[pid] > 0 : pt.byProviderTokens[pid] > 0,
+        metric === 'cost' ? (pt.byProviderCost[pid] ?? 0) > 0 : (pt.byProviderTokens[pid] ?? 0) > 0,
       ),
     );
   }, [series, visibleProviders, metric]);
@@ -130,16 +148,19 @@ export function UsageChart({ series, providerFilter }: UsageChartProps) {
             </span>
           </>
         ) : (
-          activeProviders.map((pid) => (
-            <span key={pid} className="inline-flex items-center gap-1.5 text-slate-600 dark:text-slate-400">
-              <span
-                className="w-2.5 h-2.5 rounded-[2px] shrink-0"
-                style={{ backgroundColor: PROVIDERS[pid].color }}
-                aria-hidden="true"
-              />
-              <span>{PROVIDERS[pid].name}</span>
-            </span>
-          ))
+          activeProviders.map((pid) => {
+            const meta = getMeta(pid);
+            return (
+              <span key={pid} className="inline-flex items-center gap-1.5 text-slate-600 dark:text-slate-400">
+                <span
+                  className="w-2.5 h-2.5 rounded-[2px] shrink-0"
+                  style={{ backgroundColor: meta.color }}
+                  aria-hidden="true"
+                />
+                <span>{meta.name}</span>
+              </span>
+            );
+          })
         )}
       </div>
 
@@ -191,7 +212,7 @@ export function UsageChart({ series, providerFilter }: UsageChartProps) {
 
               const segments = visibleProviders
                 .map((pid) => {
-                  const raw = metric === 'cost' ? pt.byProviderCost[pid] : pt.byProviderTokens[pid];
+                  const raw = metric === 'cost' ? (pt.byProviderCost[pid] ?? 0) : (pt.byProviderTokens[pid] ?? 0);
                   return { pid, raw };
                 })
                 .filter((s) => s.raw > 0);
@@ -228,7 +249,7 @@ export function UsageChart({ series, providerFilter }: UsageChartProps) {
                         width={barW}
                         height={segH}
                         rx={isTop ? 2 : 0}
-                        fill={PROVIDERS[seg.pid].color}
+                        fill={getMeta(seg.pid).color}
                         opacity={hoveredIndex === null || isHovered ? 0.92 : 0.45}
                       />
                     );

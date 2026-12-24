@@ -1,13 +1,13 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { X } from 'lucide-react';
-import type { ProviderId, UsageEntryDraft } from '../types/usage';
+import type { ProviderId, ProviderMeta, UsageEntryDraft } from '../types/usage';
 import {
   estimateUsageCostUsd,
   formatCurrency,
   getModelsForProvider,
   getTodayIsoDate,
   PROVIDER_IDS,
-  PROVIDERS,
+  resolveProviderMeta,
 } from '../utils/pricing';
 import { BLUEPRINT_LIMITS, validateUsageEntryDraft } from '../utils/validation';
 
@@ -15,6 +15,8 @@ interface LogUsageModalProps {
   open: boolean;
   onClose: () => void;
   onSubmit: (draft: UsageEntryDraft) => Promise<void>;
+  activeProviderIds?: ProviderId[];
+  providerMetaMap?: Record<string, ProviderMeta>;
   defaultProviderId?: ProviderId;
 }
 
@@ -22,6 +24,8 @@ export function LogUsageModal({
   open,
   onClose,
   onSubmit,
+  activeProviderIds = PROVIDER_IDS,
+  providerMetaMap,
   defaultProviderId = 'claude',
 }: LogUsageModalProps) {
   const [providerId, setProviderId] = useState<ProviderId>(defaultProviderId);
@@ -41,7 +45,10 @@ export function LogUsageModal({
 
   useEffect(() => {
     if (!open) return;
-    const initialProvider = defaultProviderId;
+    const initialProvider =
+      activeProviderIds.includes(defaultProviderId)
+        ? defaultProviderId
+        : activeProviderIds[0] ?? defaultProviderId;
     setProviderId(initialProvider);
     setModel(getModelsForProvider(initialProvider)[0]?.id ?? '');
     setDate(getTodayIsoDate());
@@ -179,11 +186,14 @@ export function LogUsageModal({
                 onChange={(e) => handleProviderChange(e.target.value as ProviderId)}
                 className="w-full h-10 px-3 text-sm bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg"
               >
-                {PROVIDER_IDS.map((pid) => (
-                  <option key={pid} value={pid}>
-                    {PROVIDERS[pid].name} ({PROVIDERS[pid].vendor})
-                  </option>
-                ))}
+                {activeProviderIds.map((pid) => {
+                  const meta = providerMetaMap?.[pid] ?? resolveProviderMeta(pid);
+                  return (
+                    <option key={pid} value={pid}>
+                      {meta.name} ({meta.vendor})
+                    </option>
+                  );
+                })}
               </select>
             </div>
 

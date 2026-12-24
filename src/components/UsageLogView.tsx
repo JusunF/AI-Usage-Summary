@@ -1,11 +1,13 @@
 import { Download, Search, Upload } from 'lucide-react';
-import type { ProviderId, TimeframeKey, UsageEntry } from '../types/usage';
+import type { ProviderId, ProviderMeta, TimeframeKey, UsageEntry } from '../types/usage';
 import { exportUsageToCsv } from '../utils/analytics';
-import { formatCurrency, formatTokens, PROVIDER_IDS, PROVIDERS } from '../utils/pricing';
+import { formatCurrency, formatTokens, PROVIDER_IDS, resolveProviderMeta } from '../utils/pricing';
 import { UsageTable } from './UsageTable';
 
 interface UsageLogViewProps {
   entries: UsageEntry[];
+  activeProviderIds: ProviderId[];
+  providerMetaMap: Record<string, ProviderMeta>;
   searchQuery: string;
   onSearchChange: (q: string) => void;
   providerFilter: ProviderId | 'all';
@@ -19,6 +21,8 @@ interface UsageLogViewProps {
 
 export function UsageLogView({
   entries,
+  activeProviderIds = PROVIDER_IDS,
+  providerMetaMap,
   searchQuery,
   onSearchChange,
   providerFilter,
@@ -74,9 +78,9 @@ export function UsageLogView({
             className="h-10 px-3 text-xs font-medium bg-white dark:bg-[#111827] text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-800 rounded-lg"
           >
             <option value="all">All providers</option>
-            {PROVIDER_IDS.map((pid) => (
+            {activeProviderIds.map((pid) => (
               <option key={pid} value={pid}>
-                {PROVIDERS[pid].name}
+                {providerMetaMap[pid]?.name ?? resolveProviderMeta(pid).name}
               </option>
             ))}
           </select>
@@ -134,6 +138,7 @@ export function UsageLogView({
 
         <UsageTable
           entries={entries}
+          providerMetaMap={providerMetaMap}
           onDeleteEntry={onDeleteEntry}
           emptyAction={onOpenLogModal}
         />

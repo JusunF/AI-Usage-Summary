@@ -14,9 +14,12 @@ import type {
 import {
   estimateUsageCostUsd,
   formatShortDate,
+  getActiveProviderIds,
   inferProviderFromModel,
   PROVIDER_IDS,
   PROVIDERS,
+  resolveProviderMeta,
+  slugifyProviderId,
 } from './pricing';
 import { validateUsageEntryDraft } from './validation';
 
@@ -55,7 +58,7 @@ export function filterUsageEntries(
         return false;
       }
       if (query) {
-        const providerName = PROVIDERS[entry.providerId]?.name.toLowerCase() ?? '';
+        const providerName = resolveProviderMeta(entry.providerId).name.toLowerCase();
         const haystack = [
           entry.model,
           entry.project,
@@ -119,8 +122,9 @@ export function computeProviderRollups(
   configs: Record<ProviderId, ProviderConfig>,
   includeEmpty = true,
 ): ProviderRollup[] {
+  const activeIds = getActiveProviderIds(configs);
   const totalApiSpend = entries.reduce((sum, e) => sum + e.costUsd, 0);
-  const totalSubAll = PROVIDER_IDS.reduce(
+  const totalSubAll = activeIds.reduce(
     (sum, id) => sum + (configs[id]?.monthlySubscriptionUsd ?? 0),
     0,
   );
@@ -128,10 +132,18 @@ export function computeProviderRollups(
 
   const rollups: ProviderRollup[] = [];
 
-  for (const providerId of PROVIDER_IDS) {
+  for (const providerId of activeIds) {
     const matching = entries.filter((e) => e.providerId === providerId);
-    const config = configs[providerId] ?? buildDefaultProviderConfigs()[providerId];
-    const meta = PROVIDERS[providerId];
+    const meta = resolveProviderMeta(providerId, configs);
+    const config = configs[providerId] ?? {
+      providerId,
+      ownerId: 'local',
+      planName: meta.defaultPlan,
+      monthlySubscriptionUsd: meta.defaultSubscriptionUsd,
+      monthlyBudgetUsd: meta.defaultBudgetUsd,
+      billingCycleDay: meta.defaultBillingCycleDay,
+      updatedAtMs: 0,
+    };
 
     if (!includeEmpty && matching.length === 0 && config.monthlySubscriptionUsd <= 0) {
       continue;
@@ -205,7 +217,7 @@ export function computeDashboardSummary(
   const totalRequests = entries.reduce((sum, e) => sum + e.requests, 0);
 
   const relevantProviders =
-    providerFilter === 'all' ? PROVIDER_IDS : [providerFilter];
+    providerFilter === 'all' ? getActiveProviderIds(configs) : [providerFilter];
 
   const totalSubscriptionUsd = relevantProviders.reduce(
     (sum, id) => sum + (configs[id]?.monthlySubscriptionUsd ?? 0),
@@ -296,8 +308,8 @@ export function buildDailyTimeSeries(
     bucket.totalCostUsd += entry.costUsd;
     bucket.totalTokens += tokens;
     bucket.totalRequests += entry.requests;
-    bucket.byProviderCost[entry.providerId] += entry.costUsd;
-    bucket.byProviderTokens[entry.providerId] += tokens;
+    bucket.byProviderCost[entry.providerId] = (bucket.byProviderCost[entry.providerId] ?? 0) + entry.costUsd;
+    bucket.byProviderTokens[entry.providerId] = (bucket.byProviderTokens[entry.providerId] ?? 0) + tokens;
   }
 
   return Array.from(bucketMap.values()).sort((a, b) => a.date.localeCompare(b.date));
@@ -380,6 +392,7 @@ function normalizeProvider(raw: string, model: string): ProviderId {
   if (lower.includes('perplexity') || lower.includes('sonar')) return 'perplexity';
   if (lower.includes('deepseek')) return 'deepseek';
   if (lower === 'other') return 'other';
+  if (lower.length > 0) return slugifyProviderId(lower);
   return inferProviderFromModel(model);
 }
 

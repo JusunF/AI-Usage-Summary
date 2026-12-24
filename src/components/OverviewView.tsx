@@ -1,14 +1,15 @@
-import { AlertTriangle, ArrowRight, CheckCircle2 } from 'lucide-react';
+import { AlertTriangle, ArrowRight, CheckCircle2, Plus } from 'lucide-react';
 import type {
   DailySeriesPoint,
   DashboardSummary,
   ProviderId,
+  ProviderMeta,
   ProviderRollup,
   TimeframeKey,
   UsageEntry,
 } from '../types/usage';
 import { getBudgetStatusLabel } from '../utils/analytics';
-import { formatCurrency, formatNumber, formatTokens, PROVIDERS } from '../utils/pricing';
+import { formatCurrency, formatNumber, formatTokens } from '../utils/pricing';
 import { UsageChart } from './UsageChart';
 import { ProviderBreakdown } from './ProviderBreakdown';
 import { UsageTable } from './UsageTable';
@@ -18,12 +19,15 @@ interface OverviewViewProps {
   series: DailySeriesPoint[];
   rollups: ProviderRollup[];
   recentEntries: UsageEntry[];
+  activeProviderIds: ProviderId[];
+  providerMetaMap: Record<string, ProviderMeta>;
   timeframe: TimeframeKey;
   onChangeTimeframe: (tf: TimeframeKey) => void;
   providerFilter: ProviderId | 'all';
   onChangeProviderFilter: (pid: ProviderId | 'all') => void;
   onDeleteEntry: (id: string) => void;
   onOpenLogModal: () => void;
+  onOpenAddProvider: () => void;
   onNavigateToLog: () => void;
 }
 
@@ -34,26 +38,20 @@ const TIMEFRAMES: { key: TimeframeKey; label: string }[] = [
   { key: 'all', label: 'All time' },
 ];
 
-const QUICK_PROVIDERS: (ProviderId | 'all')[] = [
-  'all',
-  'claude',
-  'gemini',
-  'chatgpt',
-  'perplexity',
-  'deepseek',
-];
-
 export function OverviewView({
   summary,
   series,
   rollups,
   recentEntries,
+  activeProviderIds,
+  providerMetaMap,
   timeframe,
   onChangeTimeframe,
   providerFilter,
   onChangeProviderFilter,
   onDeleteEntry,
   onOpenLogModal,
+  onOpenAddProvider,
   onNavigateToLog,
 }: OverviewViewProps) {
   const statusColor =
@@ -66,6 +64,8 @@ export function OverviewView({
   const StatusIcon =
     summary.overallBudgetStatus === 'nominal' ? CheckCircle2 : AlertTriangle;
 
+  const quickProviders: Array<ProviderId | 'all'> = ['all', ...activeProviderIds];
+
   return (
     <div className="space-y-6">
       {/* Filter toolbar */}
@@ -75,9 +75,9 @@ export function OverviewView({
           aria-label="Filter by provider"
           className="flex items-center gap-1 p-1 bg-slate-200/70 dark:bg-slate-800/80 rounded-lg overflow-x-auto w-full md:w-auto max-w-full"
         >
-          {QUICK_PROVIDERS.map((pid) => {
+          {quickProviders.map((pid) => {
             const active = providerFilter === pid;
-            const label = pid === 'all' ? 'All AI' : PROVIDERS[pid].name;
+            const label = pid === 'all' ? 'All AI' : providerMetaMap[pid]?.name ?? pid;
             return (
               <button
                 key={pid}
@@ -94,6 +94,15 @@ export function OverviewView({
               </button>
             );
           })}
+          <button
+            type="button"
+            onClick={onOpenAddProvider}
+            aria-label="Add or manage AI providers"
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-white/70 dark:hover:bg-slate-900/70 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>Add</span>
+          </button>
         </div>
 
         <div
@@ -190,7 +199,12 @@ export function OverviewView({
       {/* Primary Chart + Provider Breakdown */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
         <div className="lg:col-span-8 h-full">
-          <UsageChart series={series} providerFilter={providerFilter} />
+          <UsageChart
+            series={series}
+            providerFilter={providerFilter}
+            providerIds={activeProviderIds}
+            providerMetaMap={providerMetaMap}
+          />
         </div>
         <div className="lg:col-span-4 h-full">
           <ProviderBreakdown
@@ -223,6 +237,7 @@ export function OverviewView({
         </div>
         <UsageTable
           entries={recentEntries.slice(0, 7)}
+          providerMetaMap={providerMetaMap}
           onDeleteEntry={onDeleteEntry}
           compact
           emptyAction={onOpenLogModal}

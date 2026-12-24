@@ -3,7 +3,7 @@ import { FileUp, X } from 'lucide-react';
 import type { UsageEntryDraft } from '../types/usage';
 import { SAMPLE_CSV_SNIPPET } from '../data/seedData';
 import { parseUsageCsv } from '../utils/analytics';
-import { formatCurrency, formatTokens, PROVIDERS } from '../utils/pricing';
+import { formatCurrency, formatTokens, resolveProviderMeta } from '../utils/pricing';
 
 interface ImportCsvModalProps {
   open: boolean;
@@ -187,7 +187,7 @@ export function ImportCsvModal({ open, onClose, onImport }: ImportCsvModalProps)
                       {parsed.entries.slice(0, 8).map((row, idx) => (
                         <tr key={idx}>
                           <td className="py-1.5 px-3 font-mono tabular-nums">{row.date}</td>
-                          <td className="py-1.5 px-3">{PROVIDERS[row.providerId].name}</td>
+                          <td className="py-1.5 px-3">{resolveProviderMeta(row.providerId).name}</td>
                           <td className="py-1.5 px-3 font-mono">{row.model}</td>
                           <td className="py-1.5 px-3 text-right font-mono tabular-nums">
                             {formatTokens(row.inputTokens + row.outputTokens)}

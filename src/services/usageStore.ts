@@ -247,27 +247,31 @@ export async function deleteUsageEntryDoc(uid: string, entryId: string): Promise
 }
 
 export async function fetchProviderConfigs(uid: string): Promise<Record<ProviderId, ProviderConfig>> {
-  const defaults = buildDefaultProviderConfigs(uid);
+  const result = buildDefaultProviderConfigs(uid);
   const path = `users/${uid}/providerConfigs`;
   try {
-    const q = query(collection(db, path), where('ownerId', '==', uid), limit(20));
+    const q = query(collection(db, path), where('ownerId', '==', uid), limit(50));
     const snap = await getDocs(q);
     for (const docSnap of snap.docs) {
       const data = docSnap.data();
-      const pid = data.providerId as ProviderId;
-      if (defaults[pid]) {
-        defaults[pid] = {
-          providerId: pid,
-          ownerId: uid,
-          planName: String(data.planName ?? defaults[pid].planName),
-          monthlySubscriptionUsd: Number(data.monthlySubscriptionUsd ?? defaults[pid].monthlySubscriptionUsd),
-          monthlyBudgetUsd: Number(data.monthlyBudgetUsd ?? defaults[pid].monthlyBudgetUsd),
-          billingCycleDay: Number(data.billingCycleDay ?? defaults[pid].billingCycleDay),
-          updatedAtMs: toMillis(data.updatedAt),
-        };
-      }
+      const pid = String(data.providerId ?? docSnap.id) as ProviderId;
+      const base = result[pid];
+      result[pid] = {
+        providerId: pid,
+        ownerId: uid,
+        planName: String(data.planName ?? base?.planName ?? 'Pay-as-you-go'),
+        monthlySubscriptionUsd: Number(data.monthlySubscriptionUsd ?? base?.monthlySubscriptionUsd ?? 0),
+        monthlyBudgetUsd: Number(data.monthlyBudgetUsd ?? base?.monthlyBudgetUsd ?? 25),
+        billingCycleDay: Number(data.billingCycleDay ?? base?.billingCycleDay ?? 1),
+        ...(typeof data.isCustom === 'boolean' ? { isCustom: data.isCustom } : {}),
+        ...(typeof data.enabled === 'boolean' ? { enabled: data.enabled } : {}),
+        ...(typeof data.displayName === 'string' && data.displayName ? { displayName: data.displayName } : {}),
+        ...(typeof data.vendor === 'string' ? { vendor: data.vendor } : {}),
+        ...(typeof data.color === 'string' && data.color ? { color: data.color } : {}),
+        updatedAtMs: toMillis(data.updatedAt),
+      };
     }
-    return defaults;
+    return result;
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, path);
   }
@@ -277,7 +281,16 @@ export async function saveProviderConfigDoc(
   uid: string,
   config: Pick<
     ProviderConfig,
-    'providerId' | 'planName' | 'monthlySubscriptionUsd' | 'monthlyBudgetUsd' | 'billingCycleDay'
+    | 'providerId'
+    | 'planName'
+    | 'monthlySubscriptionUsd'
+    | 'monthlyBudgetUsd'
+    | 'billingCycleDay'
+    | 'isCustom'
+    | 'enabled'
+    | 'displayName'
+    | 'vendor'
+    | 'color'
   >,
 ): Promise<ProviderConfig> {
   const validation = validateProviderConfig(config);
@@ -288,25 +301,28 @@ export async function saveProviderConfigDoc(
   const path = `users/${uid}/providerConfigs/${clean.providerId}`;
   const docRef = doc(db, `users/${uid}/providerConfigs`, clean.providerId);
 
+  const mutableFields = {
+    planName: clean.planName,
+    monthlySubscriptionUsd: clean.monthlySubscriptionUsd,
+    monthlyBudgetUsd: clean.monthlyBudgetUsd,
+    billingCycleDay: clean.billingCycleDay,
+    ...(clean.isCustom !== undefined ? { isCustom: clean.isCustom } : {}),
+    ...(clean.enabled !== undefined ? { enabled: clean.enabled } : {}),
+    ...(clean.displayName !== undefined ? { displayName: clean.displayName } : {}),
+    ...(clean.vendor !== undefined ? { vendor: clean.vendor } : {}),
+    ...(clean.color !== undefined ? { color: clean.color } : {}),
+    updatedAt: serverTimestamp(),
+  };
+
   try {
     const existingSnap = await getDoc(docRef);
     if (existingSnap.exists()) {
-      await updateDoc(docRef, {
-        planName: clean.planName,
-        monthlySubscriptionUsd: clean.monthlySubscriptionUsd,
-        monthlyBudgetUsd: clean.monthlyBudgetUsd,
-        billingCycleDay: clean.billingCycleDay,
-        updatedAt: serverTimestamp(),
-      });
+      await updateDoc(docRef, mutableFields);
     } else {
       await setDoc(docRef, {
         ownerId: uid,
         providerId: clean.providerId,
-        planName: clean.planName,
-        monthlySubscriptionUsd: clean.monthlySubscriptionUsd,
-        monthlyBudgetUsd: clean.monthlyBudgetUsd,
-        billingCycleDay: clean.billingCycleDay,
-        updatedAt: serverTimestamp(),
+        ...mutableFields,
       });
     }
     return {
@@ -316,6 +332,15 @@ export async function saveProviderConfigDoc(
     };
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function deleteProviderConfigDoc(uid: string, providerId: ProviderId): Promise<void> {
+  const path = `users/${uid}/providerConfigs/${providerId}`;
+  try {
+    await deleteDoc(doc(db, `users/${uid}/providerConfigs`, providerId));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
   }
 }
 

@@ -1,6 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { estimateUsageCostUsd, formatTokens, inferProviderFromModel } from './pricing';
+import {
+  estimateUsageCostUsd,
+  formatTokens,
+  getActiveProviderIds,
+  getHiddenBuiltInProviderIds,
+  inferProviderFromModel,
+  slugifyProviderId,
+} from './pricing';
 import {
   buildDailyTimeSeries,
   buildDefaultProviderConfigs,
@@ -193,4 +200,67 @@ test('formatTokens produces clean compact units', () => {
   assert.equal(formatTokens(850), '850');
   assert.equal(formatTokens(12500), '12.5k');
   assert.equal(formatTokens(1_450_000), '1.45M');
+});
+
+test('custom providers aggregate cleanly without NaN and hidden built-ins are excluded', () => {
+  const configs = buildDefaultProviderConfigs('u1');
+  configs.perplexity = { ...configs.perplexity, enabled: false };
+  configs.grok = {
+    providerId: 'grok',
+    ownerId: 'u1',
+    planName: 'SuperGrok',
+    monthlySubscriptionUsd: 30,
+    monthlyBudgetUsd: 50,
+    billingCycleDay: 5,
+    isCustom: true,
+    enabled: true,
+    displayName: 'Grok',
+    vendor: 'xAI',
+    color: '#0F172A',
+    updatedAtMs: 1000,
+  };
+
+  assert.deepEqual(getHiddenBuiltInProviderIds(configs), ['perplexity']);
+  assert.ok(getActiveProviderIds(configs).includes('grok'));
+  assert.ok(!getActiveProviderIds(configs).includes('perplexity'));
+
+  const customEntry: UsageEntry = {
+    id: 'e_grok',
+    ownerId: 'u1',
+    providerId: 'grok',
+    model: 'grok-3',
+    date: '2026-12-22',
+    project: 'Research',
+    inputTokens: 100_000,
+    outputTokens: 20_000,
+    requests: 8,
+    costUsd: 2.5,
+    costOverridden: true,
+    source: 'manual',
+    notes: '',
+    createdAtMs: 3000,
+    updatedAtMs: 3000,
+  };
+
+  const rollups = computeProviderRollups([...SAMPLE_ENTRIES, customEntry], configs, true);
+  const grokRollup = rollups.find((r) => r.providerId === 'grok');
+  assert.ok(grokRollup);
+  assert.equal(grokRollup.meta.name, 'Grok');
+  assert.equal(grokRollup.totalSpendUsd, 32.5);
+  assert.ok(!rollups.some((r) => r.providerId === 'perplexity'));
+
+  const series = buildDailyTimeSeries([customEntry], '7d', '2026-12-22');
+  assert.equal(series[6].byProviderCost.grok, 2.5);
+  assert.equal(series[6].byProviderTokens.grok, 120_000);
+});
+
+test('parseUsageCsv preserves custom provider names as clean slugs', () => {
+  assert.equal(slugifyProviderId('GitHub Copilot!'), 'github-copilot');
+  const csv = [
+    'date,provider,model,input_tokens,output_tokens,requests,cost_usd',
+    '2026-12-22,Mistral AI,mistral-large,10000,2000,4,0.12',
+  ].join('\n');
+  const parsed = parseUsageCsv(csv);
+  assert.equal(parsed.entries.length, 1);
+  assert.equal(parsed.entries[0].providerId, 'mistral-ai');
 });

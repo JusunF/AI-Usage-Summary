@@ -1,6 +1,6 @@
-import type { ModelPricing, ProviderId, ProviderMeta } from '../types/usage';
+import type { BuiltInProviderId, ModelPricing, ProviderConfig, ProviderId, ProviderMeta } from '../types/usage';
 
-export const PROVIDER_IDS: ProviderId[] = [
+export const PROVIDER_IDS: BuiltInProviderId[] = [
   'claude',
   'gemini',
   'chatgpt',
@@ -9,7 +9,7 @@ export const PROVIDER_IDS: ProviderId[] = [
   'other',
 ];
 
-export const PROVIDERS: Record<ProviderId, ProviderMeta> = {
+export const PROVIDERS: Record<string, ProviderMeta> = {
   claude: {
     id: 'claude',
     name: 'Claude',
@@ -77,6 +77,132 @@ export const PROVIDERS: Record<ProviderId, ProviderMeta> = {
     defaultBillingCycleDay: 1,
   },
 };
+
+export interface ProviderPreset {
+  id: string;
+  name: string;
+  vendor: string;
+  color: string;
+  planName: string;
+  monthlySubscriptionUsd: number;
+  monthlyBudgetUsd: number;
+}
+
+export const POPULAR_AI_PRESETS: ProviderPreset[] = [
+  { id: 'grok', name: 'Grok', vendor: 'xAI', color: '#0F172A', planName: 'SuperGrok / API', monthlySubscriptionUsd: 0, monthlyBudgetUsd: 30 },
+  { id: 'mistral', name: 'Mistral', vendor: 'Mistral AI', color: '#D97706', planName: 'Pay-as-you-go', monthlySubscriptionUsd: 0, monthlyBudgetUsd: 25 },
+  { id: 'groq', name: 'Groq', vendor: 'GroqCloud', color: '#EA580C', planName: 'Pay-as-you-go', monthlySubscriptionUsd: 0, monthlyBudgetUsd: 20 },
+  { id: 'openrouter', name: 'OpenRouter', vendor: 'OpenRouter', color: '#7C3AED', planName: 'Pay-as-you-go', monthlySubscriptionUsd: 0, monthlyBudgetUsd: 50 },
+  { id: 'cursor', name: 'Cursor', vendor: 'Anysphere', color: '#0284C7', planName: 'Cursor Pro', monthlySubscriptionUsd: 20, monthlyBudgetUsd: 40 },
+  { id: 'copilot', name: 'GitHub Copilot', vendor: 'GitHub', color: '#16A34A', planName: 'Copilot Pro', monthlySubscriptionUsd: 10, monthlyBudgetUsd: 20 },
+  { id: 'cohere', name: 'Cohere', vendor: 'Cohere', color: '#BE185D', planName: 'Pay-as-you-go', monthlySubscriptionUsd: 0, monthlyBudgetUsd: 25 },
+  { id: 'ollama', name: 'Ollama', vendor: 'Local', color: '#52525B', planName: 'Self-hosted', monthlySubscriptionUsd: 0, monthlyBudgetUsd: 0 },
+];
+
+export const PROVIDER_COLOR_SWATCHES: string[] = [
+  '#C25934',
+  '#2563EB',
+  '#0F766E',
+  '#4F46E5',
+  '#7C3AED',
+  '#D97706',
+  '#EA580C',
+  '#16A34A',
+  '#0284C7',
+  '#BE185D',
+  '#475569',
+  '#0F172A',
+];
+
+function hexToRgba(hex: string, alpha: number): string {
+  const clean = hex.replace('#', '');
+  if (!/^[0-9A-Fa-f]{6}$/.test(clean)) return `rgba(100, 116, 139, ${alpha})`;
+  const r = parseInt(clean.slice(0, 2), 16);
+  const g = parseInt(clean.slice(2, 4), 16);
+  const b = parseInt(clean.slice(4, 6), 16);
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
+export function slugifyProviderId(name: string): string {
+  const slug = name
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 40)
+    .replace(/-+$/g, '');
+  return slug || 'custom-ai';
+}
+
+export function formatProviderFallbackName(providerId: string): string {
+  return providerId
+    .split(/[-_]+/)
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(' ');
+}
+
+export function resolveProviderMeta(
+  providerId: ProviderId,
+  configs?: Record<string, ProviderConfig>,
+): ProviderMeta {
+  const builtIn = PROVIDERS[providerId];
+  const cfg = configs?.[providerId];
+
+  if (builtIn) {
+    if (cfg?.displayName || cfg?.color || cfg?.vendor) {
+      const color = cfg.color && /^#[0-9A-Fa-f]{6}$/.test(cfg.color) ? cfg.color : builtIn.color;
+      return {
+        ...builtIn,
+        name: cfg.displayName || builtIn.name,
+        vendor: cfg.vendor ?? builtIn.vendor,
+        color,
+        lightBg: hexToRgba(color, 0.12),
+      };
+    }
+    return builtIn;
+  }
+
+  const color = cfg?.color && /^#[0-9A-Fa-f]{6}$/.test(cfg.color) ? cfg.color : '#64748B';
+  return {
+    id: providerId,
+    name: cfg?.displayName || formatProviderFallbackName(providerId),
+    vendor: cfg?.vendor || 'Custom AI',
+    color,
+    lightBg: hexToRgba(color, 0.12),
+    defaultPlan: cfg?.planName || 'Pay-as-you-go',
+    defaultSubscriptionUsd: cfg?.monthlySubscriptionUsd ?? 0,
+    defaultBudgetUsd: cfg?.monthlyBudgetUsd ?? 25,
+    defaultBillingCycleDay: cfg?.billingCycleDay ?? 1,
+    isCustom: true,
+  };
+}
+
+export function buildProviderMetaMap(
+  configs: Record<string, ProviderConfig>,
+  extraIds: string[] = [],
+): Record<string, ProviderMeta> {
+  const map: Record<string, ProviderMeta> = {};
+  const ids = new Set<string>([...PROVIDER_IDS, ...Object.keys(configs), ...extraIds]);
+  for (const id of ids) {
+    map[id] = resolveProviderMeta(id, configs);
+  }
+  return map;
+}
+
+export function getActiveProviderIds(configs: Record<string, ProviderConfig>): ProviderId[] {
+  const builtInActive = PROVIDER_IDS.filter((id) => configs[id]?.enabled !== false);
+  const customActive = Object.keys(configs).filter(
+    (id) => !PROVIDER_IDS.includes(id as BuiltInProviderId) && configs[id]?.enabled !== false,
+  );
+  return [...builtInActive, ...customActive];
+}
+
+export function getHiddenBuiltInProviderIds(
+  configs: Record<string, ProviderConfig>,
+): BuiltInProviderId[] {
+  return PROVIDER_IDS.filter((id) => configs[id]?.enabled === false);
+}
 
 export const MODEL_CATALOG: ModelPricing[] = [
   {
