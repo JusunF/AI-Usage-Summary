@@ -1,5 +1,5 @@
 import type { ProviderId, UsageEntryDraft } from '../types/usage';
-import { estimateUsageCostUsd } from './pricing';
+import { estimateUsageCostUsd } from './pricing.ts';
 
 export interface SyncedUsageRecord {
   id: string;
